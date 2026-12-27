@@ -46,6 +46,12 @@ import {
   SubscriptionsPage,
 } from '../features/ops/OpsModules'
 import { HomePage } from '../features/projects/HomePage'
+import { AgentDeskPage } from '../features/callcenter/AgentDeskPage'
+import { CallbacksPage } from '../features/callcenter/CallbacksPage'
+import { CallLogPage } from '../features/callcenter/CallLogPage'
+import { CallCenterSettingsPage } from '../features/callcenter/CallCenterSettingsPage'
+import { RecordingsPage } from '../features/callcenter/RecordingsPage'
+import { AgentsPage } from '../features/callcenter/AgentsPage'
 import { TicketDetailPage } from '../features/tickets/TicketDetailPage'
 import { TechTicketsPage, TicketsPage } from '../features/tickets/TicketsPage'
 
@@ -57,6 +63,8 @@ const queryClient = new QueryClient({
         return count < 1
       },
       refetchOnWindowFocus: false,
+      // Les données déjà lues restent en mémoire 30 min : retour instantané sur une page ou un espace.
+      gcTime: 30 * 60_000,
     },
   },
 })
@@ -112,6 +120,13 @@ export function App() {
             <Route path="/colis-na-nga/abonnements" element={<InProject code="CNN"><CnnSubscriptionsPage /></InProject>} />
             <Route path="/colis-na-nga/incidents" element={<InProject code="CNN"><CnnIncidentsPage /></InProject>} />
             <Route path="/colis-na-nga/tarification" element={<InProject code="CNN"><CnnPricingPage /></InProject>} />
+            <Route path="/call-center" element={<Navigate to="/" replace />} />
+            <Route path="/call-center/poste" element={<InProject code="CCA"><AgentDeskPage /></InProject>} />
+            <Route path="/call-center/rappels" element={<InProject code="CCA"><CallbacksPage /></InProject>} />
+            <Route path="/call-center/journal" element={<InProject code="CCA"><CallLogPage /></InProject>} />
+            <Route path="/call-center/agents" element={<InProject code="CCA"><AgentsPage /></InProject>} />
+            <Route path="/call-center/enregistrements" element={<InProject code="CCA"><RecordingsPage /></InProject>} />
+            <Route path="/call-center/reglages" element={<InProject code="CCA"><CallCenterSettingsPage /></InProject>} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/societes" element={<SocietesAdminPage />} />
             <Route path="/admin/utilisateurs" element={<UsersAdminPage />} />

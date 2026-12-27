@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { Segmented } from '../../components/ui/segmented'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -26,6 +27,7 @@ import {
   useRelayMutation,
 } from './shared'
 import { useDebounced } from './useDebounced'
+import { OrderRefCard, orderRef } from './OrderRef'
 
 type Pending = { kind: 'cancel' | 'delete'; order: CnnOrder } | null
 
@@ -35,6 +37,8 @@ export function CnnOrdersPage() {
   const locale = useLocaleTag()
   const relay = useCnnRelay()
   const [status, setStatus] = useState('')
+  // Comme dans l'application : « Actives » (non archivées) et « Historique » (archivées).
+  const [archived, setArchived] = useState<'active' | 'history'>('active')
   const [searchParams] = useSearchParams()
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '')
   const q = useDebounced(search, 350)
@@ -47,14 +51,19 @@ export function CnnOrdersPage() {
 
   const orders = useQuery({
     queryKey: ['cnn-admin', 'orders', status, q],
-    queryFn: () => cnnAdmin.orders(status || undefined, q || undefined),
+    queryFn: () => cnnAdmin.orders(status && status !== 'IN_PROGRESS' ? status : undefined, q || undefined),
     enabled: relay.can('MANAGE_CNN_ORDERS', 'VIEW'),
     refetchInterval: 20_000,
   })
 
   const rows = useMemo(
-    () => [...(orders.data ?? [])].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
-    [orders.data],
+    () =>
+      [...(orders.data ?? [])]
+        .filter((o) => (archived === 'history' ? Boolean(o.archived) : !o.archived))
+        // « En cours » : ni en attente, ni terminée.
+        .filter((o) => status !== 'IN_PROGRESS' || !['PENDING', 'PENDING_MOTARD_ACCEPTANCE', 'DELIVERED', 'CANCELLED'].includes(o.orderStatus ?? ''))
+        .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
+    [orders.data, archived, status],
   )
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const current = Math.min(page, pageCount)
@@ -87,6 +96,19 @@ export function CnnOrdersPage() {
         loading={orders.isLoading}
         toolbar={
           <FilterBar>
+            <Segmented
+              ariaLabel={t('cnnAdmin.orders.history', 'Historique')}
+              value={archived}
+              onChange={(v) => {
+                setArchived(v)
+                setStatus('')
+                setPage(1)
+              }}
+              options={[
+                { value: 'active', label: t('cnnAdmin.orders.active', 'Actives') },
+                { value: 'history', label: t('cnnAdmin.orders.history', 'Historique') },
+              ]}
+            />
             <SearchField value={search} onChange={(v) => {
                 setSearch(v)
                 setPage(1)
@@ -96,6 +118,7 @@ export function CnnOrdersPage() {
                 setPage(1)
               }} active={Boolean(status)} aria-label={t('cnnAdmin.common.status', 'Statut')}>
               <option value="">{t('cnnAdmin.orders.allStatuses', 'Tous les statuts')}</option>
+              <option value="IN_PROGRESS">{t('cnnAdmin.orders.inProgress', 'En cours')}</option>
               {ORDER_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {t(`cnnAdmin.orderStatus.${s}`, { defaultValue: s })}
@@ -118,7 +141,7 @@ export function CnnOrdersPage() {
           ) : undefined
         }
       >
-        <Table minWidth={980}>
+        <Table minWidth={1120}>
           <THead>
             <tr>
               <Th>{t('cnnAdmin.orders.ref', 'Réf.')}</Th>
@@ -136,13 +159,13 @@ export function CnnOrdersPage() {
           <TBody>
             {shown.map((o) => (
               <Tr key={o.id} onClick={() => setDetail(o)} className="group/row">
-                <Td>
-                  <Mono>{o.id.slice(0, 8).toUpperCase()}</Mono>
+                <Td className="whitespace-nowrap">
+                  <Mono>{orderRef(o.id)}</Mono>
                 </Td>
                 <Td>
                   <CellStack title={o.clientFirstName || '–'} meta={o.clientPhone ?? undefined} />
                 </Td>
-                <Td className="max-w-[300px]">
+                <Td className="max-w-[320px]">
                   <CellStack title={<span className="block truncate">{o.pickupAddress || '–'}</span>} meta={<span className="block truncate">→ {o.deliveryAddress || '–'}</span>} />
                 </Td>
                 <Td>
@@ -154,10 +177,10 @@ export function CnnOrdersPage() {
                     <span className="text-ink-3">–</span>
                   )}
                 </Td>
-                <Td align="right" className="tabular-nums">
+                <Td align="right" className="whitespace-nowrap tabular-nums">
                   {fmtMoney(o.estimatedPrice, locale)}
                 </Td>
-                <Td>
+                <Td className="whitespace-nowrap">
                   <OrderStatusBadge status={o.orderStatus} />
                 </Td>
                 <Td className="whitespace-nowrap text-ink-3">{fmtDateTime(o.createdAt, locale)}</Td>
@@ -207,6 +230,10 @@ export function CnnOrdersPage() {
                   {t('cnnAdmin.orders.cancel', 'Annuler la commande')}
                 </Button>
               )}
+              <Button variant="outline" onClick={() => navigate(`/colis-na-nga/carte?commande=${detail.id}`)}>
+                <Route className="h-4 w-4" />
+                {t('cnnTrace.follow', 'Suivre l’itinéraire')}
+              </Button>
               <Button variant="gold" onClick={() => setDetail(null)}>
                 {t('cnnAdmin.common.close', 'Fermer')}
               </Button>
@@ -215,28 +242,42 @@ export function CnnOrdersPage() {
         }
       >
         {detail && (
-          <div className="space-y-4">
+          <div className="space-y-5">
+            <OrderRefCard id={detail.id} />
             <div className="flex flex-wrap items-center gap-2">
               <OrderStatusBadge status={detail.orderStatus} />
               {detail.isSecret && <Badge tone="violet">{t('cnnAdmin.orders.secret', 'Colis secret')}</Badge>}
               {detail.requiresReturnTrip && <Badge tone="info">{t('cnnAdmin.orders.returnTrip', 'Aller-retour')}</Badge>}
               {detail.thirdPartyOrder && <Badge tone="gold">{t('cnnAdmin.orders.thirdParty', 'Pour un tiers')}</Badge>}
             </div>
-            <DetailList
-              columns={2}
-              items={[
-                { label: t('cnnAdmin.orders.client', 'Client'), value: [detail.clientFirstName, detail.clientPhone].filter(Boolean).join(' · ') || '–' },
-                { label: t('cnnAdmin.orders.recipient', 'Destinataire'), value: [detail.recipientName, detail.recipientPhone].filter(Boolean).join(' · ') || '–' },
-                { label: t('cnnAdmin.orders.pickup', 'Enlèvement'), value: detail.pickupAddress || '–' },
-                { label: t('cnnAdmin.orders.delivery', 'Livraison'), value: detail.deliveryAddress || '–' },
-                { label: t('cnnAdmin.orders.pickupContact', 'Contact enlèvement'), value: [detail.pickupContactName, detail.pickupContactPhone].filter(Boolean).join(' · ') || '–' },
-                { label: t('cnnAdmin.orders.parcel', 'Colis'), value: [detail.parcelType, detail.parcelDescription].filter(Boolean).join(' · ') || '–' },
-                { label: t('cnnAdmin.orders.distance', 'Distance'), value: detail.estimatedDistanceKm != null ? `${Number(detail.estimatedDistanceKm).toFixed(1)} km` : '–' },
-                { label: t('cnnAdmin.orders.price', 'Prix'), value: fmtMoney(detail.estimatedPrice, locale) },
-                { label: t('cnnAdmin.orders.payment', 'Paiement'), value: [detail.paymentMode, detail.paymentTiming && t(`cnnAdmin.paymentTiming.${detail.paymentTiming}`, { defaultValue: detail.paymentTiming })].filter(Boolean).join(' · ') || '–' },
-                { label: t('cnnAdmin.orders.created', 'Créée'), value: fmtDateTime(detail.createdAt, locale) },
-              ]}
-            />
+            <Section title={t('cnnOrder.people', 'Personnes')}>
+              <DetailList
+                items={[
+                  { label: t('cnnAdmin.orders.client', 'Client'), value: [detail.clientFirstName, detail.clientPhone].filter(Boolean).join(' · ') || '–' },
+                  { label: t('cnnAdmin.orders.recipient', 'Destinataire'), value: [detail.recipientName, detail.recipientPhone].filter(Boolean).join(' · ') || '–' },
+                  { label: t('cnnAdmin.orders.pickupContact', 'Contact à la collecte'), value: [detail.pickupContactName, detail.pickupContactPhone].filter(Boolean).join(' · ') || '–' },
+                ]}
+              />
+            </Section>
+            <Section title={t('cnnOrder.route', 'Trajet')}>
+              <DetailList
+                items={[
+                  { label: t('cnnAdmin.orders.pickup', 'Point de collecte'), value: detail.pickupAddress || '–' },
+                  { label: t('cnnAdmin.orders.delivery', 'Livraison'), value: detail.deliveryAddress || '–' },
+                  { label: t('cnnAdmin.orders.distance', 'Distance'), value: detail.estimatedDistanceKm != null ? `${Number(detail.estimatedDistanceKm).toFixed(1)} km` : '–' },
+                ]}
+              />
+            </Section>
+            <Section title={t('cnnOrder.parcelPayment', 'Colis et paiement')}>
+              <DetailList
+                items={[
+                  { label: t('cnnAdmin.orders.parcel', 'Colis'), value: [detail.parcelType, detail.parcelDescription].filter(Boolean).join(' · ') || '–' },
+                  { label: t('cnnAdmin.orders.price', 'Prix'), value: <span className="whitespace-nowrap">{fmtMoney(detail.estimatedPrice, locale)}</span> },
+                  { label: t('cnnAdmin.orders.payment', 'Paiement'), value: [detail.paymentMode, detail.paymentTiming && t(`cnnAdmin.paymentTiming.${detail.paymentTiming}`, { defaultValue: detail.paymentTiming })].filter(Boolean).join(' · ') || '–' },
+                  { label: t('cnnAdmin.orders.created', 'Créée'), value: fmtDateTime(detail.createdAt, locale) },
+                ]}
+              />
+            </Section>
           </div>
         )}
       </Modal>
@@ -271,5 +312,14 @@ export function CnnOrdersPage() {
       />
       <Toast message={notice} onDismiss={() => setNotice(null)} />
     </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-[16px] bg-ink/[0.025] px-4 pb-1 pt-3 ring-1 ring-hairline dark:bg-white/[0.03]">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-3">{title}</h3>
+      {children}
+    </section>
   )
 }

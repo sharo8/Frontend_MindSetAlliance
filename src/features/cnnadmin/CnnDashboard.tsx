@@ -418,7 +418,7 @@ export function CnnDashboard() {
                     {(d.dernieresCommandes ?? []).map((o) => (
                       <Tr key={o.id}>
                         <Td>
-                          <Mono className="whitespace-nowrap">{o.id.slice(0, 8).toUpperCase()}</Mono>
+                          <Mono className="whitespace-nowrap">#CNB-{o.id.slice(0, 8).toUpperCase()}</Mono>
                         </Td>
                         <Td>
                           <CellStack title={o.client || '–'} meta={o.clientTelephone ?? undefined} />

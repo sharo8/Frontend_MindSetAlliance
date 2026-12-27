@@ -1476,10 +1476,10 @@
     "orderStatus": {
       "AGENT_EN_ROUTE": "Livreur en route",
       "AWAITING_DELIVERY_PAYMENT": "Paiement à la livraison",
-      "AWAITING_PICKUP_PAYMENT": "Paiement à l’enlèvement",
+      "AWAITING_PICKUP_PAYMENT": "Paiement à la collecte",
       "CANCELLED": "Annulée",
       "COLLECTED": "Colis récupéré",
-      "COURIER_AT_PICKUP": "Au point d’enlèvement",
+      "COURIER_AT_PICKUP": "Au point de collecte",
       "DELIVERED": "Livrée",
       "IN_TRANSIT": "En cours de livraison",
       "LIVREUR_EN_ROUTE": "Livreur en route",
@@ -1506,8 +1506,8 @@
       "order": "Commande",
       "parcel": "Colis",
       "payment": "Paiement",
-      "pickup": "Enlèvement",
-      "pickupContact": "Contact enlèvement",
+      "pickup": "Point de collecte",
+      "pickupContact": "Contact à la collecte",
       "price": "Prix",
       "recipient": "Destinataire",
       "ref": "Réf.",
@@ -1522,7 +1522,7 @@
     },
     "paymentTiming": {
       "AT_DELIVERY": "à la livraison",
-      "AT_PICKUP": "à l’enlèvement"
+      "AT_PICKUP": "à la collecte"
     },
     "relay": {
       "notice": "Données en direct depuis Colis na Nga. Les modifications (créer, valider, désactiver, supprimer) seront disponibles dès que la nouvelle version du backend Colis na Nga sera déployée.",

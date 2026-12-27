@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CallCenterDashboard } from '../callcenter/CallCenterDashboard'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -90,6 +91,7 @@ function useGreetingName(prenom: string | undefined, email: string | null) {
 export function HomePage() {
   const currentProject = useProjectStore((s) => s.currentProject)
   if (currentProject === 'CNN') return <CnnDashboard />
+  if (currentProject === 'CCA') return <CallCenterDashboard />
   return <EnterpriseHome />
 }
 

@@ -10,6 +10,7 @@ import { fetchCnnTraceSearch, type CnnItineraire, type OrderStatus } from '../..
 import { cn } from '../../lib/utils'
 import { ORDER_STATUSES, OrderStatusBadge, fmtDateTime, fmtMoney, fullName, isFinalOrder, relayErrorMessage, useLocaleTag } from './shared'
 import { useDebounced } from './useDebounced'
+import { normalizeRefQuery, orderRef } from './OrderRef'
 
 export type TracePoint = { lat: number; lng: number; at: string | null }
 
@@ -39,12 +40,12 @@ function durationLabel(fromIso: string | null | undefined, toIso: string | null 
 }
 
 /** Recherche d'une commande à retracer : en cours ou déjà passée. */
-export function TraceFinder({ onPick }: { onPick: (id: string) => void }) {
+export function TraceFinder({ onPick, query }: { onPick: (id: string) => void; query?: string }) {
   const { t } = useTranslation()
   const locale = useLocaleTag()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
-  const q = useDebounced(search.trim(), 350)
+  const q = normalizeRefQuery(useDebounced((query ?? search).trim(), 300))
   const results = useQuery({
     queryKey: ['cnn-trace-search', q, status],
     queryFn: () => fetchCnnTraceSearch(q || undefined, status || undefined),
@@ -54,7 +55,7 @@ export function TraceFinder({ onPick }: { onPick: (id: string) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-2 border-b border-hairline px-4 pb-3">
-        <label className="clay-field flex h-10 items-center gap-2 rounded-[12px] px-3">
+        <label className={cn('clay-field flex h-10 items-center gap-2 rounded-[12px] px-3', query != null && 'hidden')}>
           <Search className="h-4 w-4 shrink-0 text-ink-3" />
           <input
             value={search}
@@ -97,7 +98,7 @@ export function TraceFinder({ onPick }: { onPick: (id: string) => void }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="mb-1 flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[12px] font-semibold text-ink">{o.id.slice(0, 8).toUpperCase()}</span>
+                  <span className="font-mono text-[12px] font-semibold text-ink">{orderRef(o.id)}</span>
                   <OrderStatusBadge status={o.status} />
                 </span>
                 <span className="block truncate text-[12.5px] font-medium text-ink-2">

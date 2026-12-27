@@ -5,6 +5,7 @@ import { IconTile, type IconTone } from '../../components/ui/card'
 import { RoleScopeBadges } from '../../components/ui/role-scope-badges'
 import { SectionCard } from '../../components/ui/toolbar'
 import { useAuthStore } from '../../lib/auth/auth-store'
+import { useProjectStore } from '../../lib/projects/project-store'
 import { hasFullAccess, permissionLabel, ROLE_PERMISSIONS } from '../../lib/rbac/rbac'
 
 function permissionMeta(code: string): { group: string; Icon: LucideIcon; tone: IconTone } {
@@ -33,8 +34,11 @@ function groupPermissions(codes: string[]) {
 
 export function MesAcces() {
   const { t } = useTranslation()
-  const roles = useAuthStore((s) => s.roles)
-  const full = hasFullAccess(roles)
+  const allRoles = useAuthStore((s) => s.roles)
+  const project = useProjectStore((s) => s.currentProject)
+  // Seulement les rôles de l'espace choisi (et ceux valables partout).
+  const roles = allRoles.filter((r) => !r.projectCode || project === 'ENTREPRISE' || r.projectCode === project)
+  const full = hasFullAccess(allRoles)
   return (
     <SectionCard
       title={t('acces.account.myAccess', 'Mes accès')}

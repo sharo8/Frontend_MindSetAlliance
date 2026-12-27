@@ -162,7 +162,32 @@ export function deactivateDepartement(id: number) {
   return api.post<DepartementOption>(`/api/admin/departements/${id}/desactiver`, {})
 }
 
-export type RoleRow = { id: number; nom: string; libelle: string; permissions?: string[]; agentsCount?: number }
+export type RoleRow = {
+  id: number
+  nom: string
+  libelle: string
+  permissions?: string[]
+  agentsCount?: number
+  description?: string | null
+  /** Branche de MA Workspace : null = Mindset Alliance, CNN = Colis na Nga, CCA = Call center agence… */
+  branche?: string | null
+  /** Rôle fourni avec MA Workspace (non supprimable). */
+  systeme?: boolean
+}
+
+export type RoleInput = { libelle: string; description?: string | null; branche?: string | null; permissions?: string[] }
+
+export function createRole(body: RoleInput) {
+  return api.post<RoleRow & { message?: string }>('/api/roles', body)
+}
+
+export function updateRole(id: number, body: RoleInput) {
+  return api.put<RoleRow & { message?: string }>(`/api/roles/${id}`, body)
+}
+
+export function deleteRole(id: number) {
+  return api.del<{ message?: string }>(`/api/roles/${id}`)
+}
 
 export type MatrixPermChange = { code: string; libelle: string }
 export type MatrixRoleDiff = {

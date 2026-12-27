@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Bike, Building2, Crosshair, Flag, Motorbike, Package, Radio, Route, UserRound, X } from 'lucide-react'
+import { AlertTriangle, Bike, Building2, Crosshair, Flag, Minus, Motorbike, Package, Plus, Radio, Route, Search, UserRound, X } from 'lucide-react'
 import { Badge } from '../../components/ui/badge'
 import { Feedback } from '../../components/ui/feedback'
 import { PageHeader } from '../../components/ui/page-header'
@@ -11,23 +11,103 @@ import { Segmented } from '../../components/ui/segmented'
 import { ProjectLogo } from '../../components/ui/brand-marks'
 import { useThemeStore } from '../../lib/theme/theme-store'
 import { GOOGLE_MAPS_KEY, createHtmlMarker, pathLengthKm, routeThrough, googleMapStyleDark, googleMapStyleLight, loadGoogleMaps, onGoogleAuthFailure, type HtmlMarker } from '../../lib/maps/google'
-import { fetchCnnItineraire, fetchCnnMap, type CnnMapCourier, type CnnMapOrder } from '../../lib/api/cnnAdmin'
+import { cnnAdmin, fetchCnnItineraire, fetchCnnMap, type CnnMapCourier, type CnnMapOrder } from '../../lib/api/cnnAdmin'
 import { cn } from '../../lib/utils'
 import { OrderStatusBadge, fmtMoney, fullName, isFinalOrder, relayErrorMessage, useLocaleTag } from './shared'
 import { TraceDetail, TraceFinder } from './CnnTrace'
+import { normalizeRefQuery } from './OrderRef'
+import { fetchCnnTraceSearch } from '../../lib/api/cnnAdmin'
 
 /** Centre de Kinshasa (vue par défaut quand rien n'est localisé). */
 const KINSHASA = { lat: -4.3217, lng: 15.3222 }
 /** Au-delà, la position d'un coursier est considérée comme ancienne (marqueur estompé). */
 const STALE_MINUTES = 15
 
+/** Mêmes couleurs que la carte de l'application Colis na Nga (portail administrateur). */
 const COLORS = {
-  livreur: '#F05A1A',
-  motard: '#14977F',
-  demande: '#7350E6',
-  course: '#D9A21C',
-  arrivee: '#2B3A7C',
+  livreur: '#E05C1A',
+  motard: '#8B5CF6',
+  demande: '#F59E0B',
+  course: '#3B82F6',
+  arrivee: '#10B981',
   trace: '#2563EB',
+}
+/**
+ * Repères dessinés par le serveur Colis na Nga : EXACTEMENT les mêmes images que l'application
+ * (photo du coursier cerclée de sa couleur et son nom, client à la collecte, drapeau de la
+ * livraison coloré selon l'état). Géométrie identique à markerImage.ts de l'application.
+ */
+type MarkerSpec = { type: 'person' | 'avatar' | 'place'; photo?: string | null; initials?: string | null; color?: string; label?: string | null; icon?: 'cube' | 'flag'; muted?: boolean; top?: string | null }
+const initialsOf = (name?: string | null) =>
+  (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
+function markerHeight(spec: MarkerSpec) {
+  if (spec.type === 'person') return 26 * 2 + 50
+  const head = spec.type === 'avatar' ? 54 : 46
+  const cap = spec.label ? 24 : 0
+  return cap + head - 3 + 12 - 2 + 12
+}
+/** Point posé sur la position réelle (fraction de la hauteur). */
+function markerAnchorY(spec: MarkerSpec) {
+  if (spec.type === 'person') return 0.5
+  const head = spec.type === 'avatar' ? 54 : 46
+  const cap = spec.label ? 24 : 0
+  const dotTop = cap + head - 3 + 12 - 2
+  return (dotTop + 6) / (dotTop + 12)
+}
+function serverMarker(base: string | null | undefined, spec: MarkerSpec, fallback: string) {
+  if (!base) return fallback
+  const p = new URLSearchParams()
+  p.set('type', spec.type)
+  p.set('s', String(Math.min(3, Math.max(1, Math.round((window.devicePixelRatio || 1) * 2) / 2))))
+  if (spec.photo) p.set('photo', spec.photo)
+  if (spec.initials) p.set('initials', spec.initials)
+  if (spec.color) p.set('color', spec.color.replace('#', '').slice(0, 6))
+  if (spec.label) p.set('label', spec.label)
+  if (spec.icon) p.set('icon', spec.icon)
+  if (spec.muted) p.set('muted', '1')
+  if (spec.top) p.set('top', spec.top)
+  const h = markerHeight(spec)
+  const shift = (0.5 - markerAnchorY(spec)) * h
+  return `<img src="${esc(`${base}/api/public/markers/marker.png?${p.toString()}`)}" alt="" draggable="false" style="display:block;height:${h}px;width:auto;position:relative;top:${shift}px" />`
+}
+
+/**
+ * Âge de la position, au-dessus de la photo : rien quand elle est en direct (moins de 2 min,
+ * le téléphone du coursier l'envoie en continu), sinon « il y a 25 min » / « il y a 3 h » : la
+ * carte montre toujours la DERNIÈRE position reçue, et dit clairement quand elle date.
+ */
+function ageLabel(age: number | null) {
+  if (age == null) return 'position inconnue'
+  if (age < 2) return null
+  if (age < 60) return `il y a ${age} min`
+  if (age < 48 * 60) return `il y a ${Math.round(age / 60)} h`
+  return `il y a ${Math.round(age / 1440)} j`
+}
+
+/** Client à la collecte, comme dans l'application : sa photo (ou ses initiales) et son nom. */
+function clientSpec(o: CnnMapOrder): MarkerSpec {
+  const name = (o.clientName ?? o.clientFirstName ?? '').trim()
+  // Étiquette « Collecte · prénom » : le repère marque l'ADRESSE de collecte de la course, pas la
+  // position du client (un client n'est jamais suivi sur la carte).
+  return { type: 'avatar', photo: o.clientPhoto ?? null, initials: name ? initialsOf(name) : 'C', color: '#E05C1A', label: name ? `Collecte · ${name.split(/\s+/)[0]}` : 'Collecte' }
+}
+
+/** Couleur d'une course selon son état, comme dans l'application. */
+const STATUS_COLOR: Record<string, string> = {
+  PENDING: '#F59E0B', PENDING_MOTARD_ACCEPTANCE: '#F59E0B', AGENT_EN_ROUTE: '#3B82F6', LIVREUR_EN_ROUTE: '#8B5CF6',
+  COURIER_AT_PICKUP: '#3B82F6', AWAITING_PICKUP_PAYMENT: '#3B82F6', COLLECTED: '#06B6D4', IN_TRANSIT: '#F97316',
+  AWAITING_DELIVERY_PAYMENT: '#F97316', DELIVERED: '#10B981', CANCELLED: '#EF4444',
+}
+/** Position plus vieille que ça : masquée (sauf « Afficher hors service »), comme une position qui n'est plus réelle. */
+const HIDE_AFTER_MINUTES = 60
+/** Trajets suivant les routes (Directions API), gardés le temps de la page. */
+const roadCache = new Map<string, google.maps.LatLngLiteral[] | null>()
+const roadKey = (a: google.maps.LatLngLiteral, b: google.maps.LatLngLiteral) =>
+  `${a.lat.toFixed(4)},${a.lng.toFixed(4)}>${b.lat.toFixed(4)},${b.lng.toFixed(4)}`
+function distanceKm(a: google.maps.LatLngLiteral, b: google.maps.LatLngLiteral) {
+  const R = 6371, dLat = ((b.lat - a.lat) * Math.PI) / 180, dLng = ((b.lng - a.lng) * Math.PI) / 180
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(x))
 }
 
 /** Itinéraire : couleurs vives, lisibles sur la carte claire comme sur la sombre. */
@@ -82,6 +162,7 @@ export function CnnLiveMapPage() {
   const [showOffDuty, setShowOffDuty] = useState(false)
   const [association, setAssociation] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('live')
+  const [orderSearch, setOrderSearch] = useState('')
   const [params, setParams] = useSearchParams()
   const traceId = params.get('commande')
   const openTrace = (id: string | null) => {
@@ -94,6 +175,9 @@ export function CnnLiveMapPage() {
   const [playing, setPlaying] = useState(false)
 
   const map = useQuery({ queryKey: ['cnn-map'], queryFn: fetchCnnMap, refetchInterval: traceId ? 30_000 : 5_000 })
+  // Adresse du serveur Colis na Nga : images des repères identiques à l'application.
+  const relayStatus = useQuery({ queryKey: ['cnn-relay-status'], queryFn: cnnAdmin.status, staleTime: 5 * 60_000 })
+  const apiBase = relayStatus.data?.apiBaseUrl ?? null
   const d = map.data
 
   // Itinéraire d'une commande (en cours : rafraîchi toutes les 10 s).
@@ -168,13 +252,14 @@ export function CnnLiveMapPage() {
           zoom: 12,
           styles: document.documentElement.classList.contains('dark') ? googleMapStyleDark : googleMapStyleLight,
           disableDefaultUI: true,
-          zoomControl: true,
-          zoomControlOptions: { position: maps.ControlPosition.RIGHT_BOTTOM },
+          // Zoom et recentrage : boutons de MA Workspace (séparés, même style que la carte).
           gestureHandling: 'greedy',
           clickableIcons: false,
           backgroundColor: 'transparent',
         })
         info.current = new maps.InfoWindow()
+        // Un clic sur la carte (hors repère) ou la touche Échap ferment aussi la fiche.
+        mapRef.current.addListener('click', () => info.current?.close())
         setMapReady(true)
       })
       .catch(() => setMapError('LOAD'))
@@ -212,16 +297,48 @@ export function CnnLiveMapPage() {
       marker.setMap(m)
       overlays.current.push(marker)
       if (key) markers.current.set(key, { marker, popup })
-      bounds.extend(pos)
-      count++
+      // Cadrage automatique sur la zone de service : un point à des milliers de kilomètres (adresse de
+      // test en Europe, par exemple) reste visible mais n'oblige plus à dézoomer sur le monde entier.
+      if (distanceKm(KINSHASA, pos) < 2500) {
+        bounds.extend(pos)
+        count++
+      }
     }
-    const line = (path: google.maps.LatLngLiteral[], color: string, dashed: boolean) => {
+    // Trajet par la route, comme dans l'application : calculé une fois (Directions API) puis gardé,
+    // quelle que soit la distance. Pointillé seulement si Google ne trouve aucune route praticable
+    // (mer, frontière fermée…), le temps du calcul ou au-delà de 4 000 km.
+    const road = (a: google.maps.LatLngLiteral, b: google.maps.LatLngLiteral, color: string) => {
+      if (distanceKm(a, b) > 4000) {
+        line([a, b], color, true)
+        return
+      }
+      const key = roadKey(a, b)
+      const known = roadCache.get(key)
+      if (known) {
+        line(known, color, false, 5)
+        return
+      }
+      if (known === null) {
+        line([a, b], color, true)
+        return
+      }
+      roadCache.set(key, null)
+      routeThrough(maps, [a, b], { stopover: true })
+        .then((path) => {
+          roadCache.set(key, path ?? null)
+          if (mapRef.current !== m) return
+          if (path) line(path, color, false, 5)
+          else line([a, b], color, true)
+        })
+        .catch(() => line([a, b], color, true))
+    }
+    const line = (path: google.maps.LatLngLiteral[], color: string, dashed: boolean, weight?: number) => {
       const poly = new maps.Polyline({
         path,
         map: m,
         strokeColor: color,
         strokeOpacity: dashed ? 0 : 0.9,
-        strokeWeight: dashed ? 3 : 2.5,
+        strokeWeight: dashed ? 3 : weight ?? 2.5,
         icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.9, scale: 3 }, offset: '0', repeat: '14px' }] : undefined,
         clickable: false,
       })
@@ -245,14 +362,27 @@ export function CnnLiveMapPage() {
       for (const c of list) {
         if (!hasPos(c.lat, c.lng)) continue
         const pos = { lat: num(c.lat)!, lng: num(c.lng)! }
-        positions.set(c.id, pos)
         if (!visible) continue
         const age = minutesSince(c.lastPositionAt)
+        // Ancienne position (téléphone éteint, application fermée) : masquée, sauf si le coursier
+        // a une course en cours (son marqueur, estompé, montre d'où part le trajet).
+        if (!showOffDuty && c.courses === 0 && (age == null || age > HIDE_AFTER_MINUTES)) continue
+        // Le trajet coursier → étape ne part QUE d'un coursier affiché sur la carte : jamais d'une
+        // position invisible (le trait semblait relier deux colis).
+        positions.set(c.id, pos)
         const faded = c.status !== 'ON_DUTY' || age == null || age > STALE_MINUTES
-        const html =
+        const color = c.type === 'LIVREUR' ? COLORS.livreur : COLORS.motard
+        const name = [c.firstName, c.lastName].filter(Boolean).join(' ')
+        // Comme l'application : photo entière du coursier, cerclée de sa couleur, son nom dessous ;
+        // grisée s'il est hors service ou si sa position est ancienne.
+        const html = serverMarker(
+          apiBase,
+          // Grisé seulement hors service, comme dans l'application.
+          { type: 'person', photo: c.photo, initials: initialsOf(name), color, label: name || null, muted: c.status !== 'ON_DUTY', top: ageLabel(age) },
           c.type === 'LIVREUR'
             ? pinIcon(motoSvg, COLORS.livreur, { size: 36, faded, ring: c.courses > 0 })
-            : pinIcon(partnerSvg, COLORS.motard, { size: 32, faded, ring: c.courses > 0 })
+            : pinIcon(partnerSvg, COLORS.motard, { size: 32, faded, ring: c.courses > 0 }),
+        )
         add(`c:${c.id}`, pos, html, courierPopup(c), c.type === 'LIVREUR' ? 60 : 50)
       }
     }
@@ -266,24 +396,35 @@ export function CnnLiveMapPage() {
     if (layers.demandes) {
       for (const o of demandes) {
         if (!hasPos(o.pickupLat, o.pickupLng)) continue
-        add(`o:${o.id}`, { lat: num(o.pickupLat)!, lng: num(o.pickupLng)! }, pinIcon(clientSvg, COLORS.demande, { size: 30, ring: true }), orderPopup(o, t('cnnMap.request', 'Demande client')), 70)
+        add(
+          `o:${o.id}`,
+          { lat: num(o.pickupLat)!, lng: num(o.pickupLng)! },
+          serverMarker(apiBase, clientSpec(o), pinIcon(clientSvg, COLORS.demande, { size: 30, ring: true })),
+          orderPopup(o, t('cnnMap.request', 'Demande client')),
+          70,
+        )
       }
     }
     if (layers.courses) {
       for (const o of enCours) {
-        const courier = o.agentId ? positions.get(o.agentId) : o.motardId ? positions.get(o.motardId) : undefined
         const pickup = hasPos(o.pickupLat, o.pickupLng) ? { lat: num(o.pickupLat)!, lng: num(o.pickupLng)! } : null
         const dest = hasPos(o.deliveryLat, o.deliveryLng) ? { lat: num(o.deliveryLat)!, lng: num(o.deliveryLng)! } : null
-        if (pickup) add(`o:${o.id}`, pickup, pinIcon(pickupSvg, COLORS.course, { size: 24 }), orderPopup(o, t('cnnMap.order', 'Course')), 30)
-        if (dest) add(null, dest, pinIcon(flagSvg, COLORS.arrivee, { size: 22 }), orderPopup(o, t('cnnMap.destination', 'Arrivée')), 20)
-        if (layers.trajets) {
-          if (pickup && dest) line([pickup, dest], COLORS.course, true)
-          if (courier) {
-            const collected = o.status === 'COLLECTED' || o.status === 'IN_TRANSIT' || o.status === 'AWAITING_DELIVERY_PAYMENT'
-            const next = collected ? dest : pickup
-            if (next) line([courier, next], o.courierType === 'PARTNER_MOTARD' ? COLORS.motard : COLORS.livreur, false)
-          }
-        }
+        const statusColor = STATUS_COLOR[o.status] ?? COLORS.course
+        const courierPos = o.agentId ? positions.get(o.agentId) : o.motardId ? positions.get(o.motardId) : undefined
+        // Coursier déjà sur place (moins de 150 m) : seule sa photo est affichée, pas le repère du
+        // lieu en plus (deux repères empilés au même point n'apportent rien et se cachent).
+        const atCourier = (p: google.maps.LatLngLiteral) => Boolean(courierPos && distanceKm(courierPos, p) < 0.15)
+        // Exactement comme la carte administrateur de l'application :
+        //  - collecte = le client (photo ou initiales, prénom), tant que la course n'est pas livrée ;
+        //  - livraison = drapeau à la couleur de l'état de la course ;
+        //  - itinéraire de la course (collecte → livraison) par la route, en gris discret.
+        // Aucun trait entre un coursier et une adresse : l'application n'en trace pas sur la vue
+        // d'ensemble (un trait reliait un coursier à Kigali à une adresse de Kinshasa).
+        if (pickup && !atCourier(pickup))
+          add(`o:${o.id}`, pickup, serverMarker(apiBase, clientSpec(o), pinIcon(pickupSvg, statusColor, { size: 24 })), orderPopup(o, t('cnnMap.order', 'Collecte')), 40)
+        if (dest && !atCourier(dest))
+          add(null, dest, serverMarker(apiBase, { type: 'place', icon: 'flag', color: statusColor }, pinIcon(flagSvg, COLORS.arrivee, { size: 22 })), orderPopup(o, t('cnnMap.destination', 'Livraison')), 35)
+        if (layers.trajets && pickup && dest) road(pickup, dest, dark ? '#94a3b8' : '#64748b')
       }
     }
 
@@ -292,7 +433,7 @@ export function CnnLiveMapPage() {
       m.fitBounds(bounds, 60)
       if ((m.getZoom() ?? 12) > 14) m.setZoom(14)
     }
-  }, [d, livreurs, motards, demandes, enCours, layers, locale, t, mapReady, traceId])
+  }, [d, livreurs, motards, demandes, enCours, layers, locale, t, mapReady, traceId, showOffDuty, apiBase, dark])
 
   // ── Itinéraire : départ, arrêts, trajet prévu (pointillés) et trajet réel (trait plein) ──
   const traceFitted = useRef<string | null>(null)
@@ -472,6 +613,12 @@ export function CnnLiveMapPage() {
     marker.draw()
   }, [replay, tracePoints])
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') info.current?.close() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const focus = (key: string, lat?: number | null, lng?: number | null) => {
     const m = mapRef.current
     if (!m) return
@@ -543,8 +690,12 @@ export function CnnLiveMapPage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* Carte */}
-        <div className="clay relative overflow-hidden rounded-[var(--radius-ma)] ring-1 ring-hairline">
-          <div ref={host} className="ma-map h-[calc(100dvh-250px)] min-h-[520px] w-full" />
+        <div className="clay relative isolate overflow-hidden rounded-[var(--radius-ma)] p-1.5 ring-1 ring-hairline">
+          <div className="relative overflow-hidden rounded-[calc(var(--radius-ma)-6px)]">
+            <div ref={host} className="ma-map h-[calc(100dvh-262px)] min-h-[508px] w-full" />
+            {/* Contour net à l'intérieur de la carte (au-dessus des tuiles, sans gêner les clics). */}
+            <span className="pointer-events-none absolute inset-0 z-[400] rounded-[inherit] shadow-[inset_0_0_0_1px_rgb(17_27_63/0.08),inset_0_1px_14px_rgb(17_27_63/0.06)] dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]" />
+          </div>
           {mapError && (
             <div className="absolute inset-0 z-[600] flex items-center justify-center bg-canvas/80 p-6 backdrop-blur-sm">
               <div className="max-w-md text-center">
@@ -605,15 +756,37 @@ export function CnnLiveMapPage() {
               {showOffDuty ? t('cnnMap.hideOff', 'Masquer hors service') : t('cnnMap.showOff', 'Afficher hors service')}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={recenter}
-            title={t('cnnMap.recenter', 'Recentrer')}
-            aria-label={t('cnnMap.recenter', 'Recentrer')}
-            className="glass-strong press absolute bottom-[92px] right-[10px] z-[500] inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-ink"
-          >
-            <Crosshair className="h-4 w-4" />
-          </button>
+          {/* Commandes de la carte : recentrer (seul) au-dessus, zoom (+ / −) en dessous, bien séparés. */}
+          <div className="absolute bottom-4 right-4 z-[500] flex flex-col items-end gap-3">
+            <button
+              type="button"
+              onClick={recenter}
+              title={t('cnnMap.recenter', 'Recentrer')}
+              aria-label={t('cnnMap.recenter', 'Recentrer')}
+              className="glass-strong press inline-flex h-11 w-11 items-center justify-center rounded-full text-ink shadow-[0_8px_20px_-10px_rgb(17_27_63/0.5)]"
+            >
+              <Crosshair className="h-[18px] w-[18px]" />
+            </button>
+            <div className="glass-strong flex flex-col overflow-hidden rounded-[14px] shadow-[0_8px_20px_-10px_rgb(17_27_63/0.5)]">
+              <button
+                type="button"
+                onClick={() => mapRef.current?.setZoom((mapRef.current?.getZoom() ?? 12) + 1)}
+                aria-label={t('cnnMap.zoomIn', 'Zoomer')}
+                className="press inline-flex h-11 w-11 items-center justify-center text-ink hover:bg-ink/[0.05]"
+              >
+                <Plus className="h-[18px] w-[18px]" />
+              </button>
+              <span className="mx-2.5 h-px bg-hairline" />
+              <button
+                type="button"
+                onClick={() => mapRef.current?.setZoom((mapRef.current?.getZoom() ?? 12) - 1)}
+                aria-label={t('cnnMap.zoomOut', 'Dézoomer')}
+                className="press inline-flex h-11 w-11 items-center justify-center text-ink hover:bg-ink/[0.05]"
+              >
+                <Minus className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Panneau latéral */}
@@ -630,6 +803,45 @@ export function CnnLiveMapPage() {
                 playing={playing}
                 onPlaying={setPlaying}
                 colors={{ pickup: ROUTE.depart, stop: ROUTE.arret, delivery: ROUTE.livraison, trace: dark ? ROUTE.reel.dark : ROUTE.reel.light }}
+              />
+            </div>
+          ) : (
+          <>
+          {/* Recherche d'une course par sa référence (#CNB-90EE519F), son client ou son adresse :
+              un clic ou Entrée ouvre son itinéraire sur la carte, avec sa fiche à droite. */}
+          <div className="px-4 pt-4">
+            <label className="clay-field flex h-11 items-center gap-2 rounded-[14px] px-3.5 focus-within:ring-2 focus-within:ring-[#e0a800]/40">
+              <Search className="h-4 w-4 shrink-0 text-ink-3" />
+              <input
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                onKeyDown={async (e) => {
+                  if (e.key === 'Escape') setOrderSearch('')
+                  if (e.key !== 'Enter' || !orderSearch.trim()) return
+                  const found = await fetchCnnTraceSearch(normalizeRefQuery(orderSearch)).catch(() => [])
+                  if (found[0]) {
+                    setOrderSearch('')
+                    openTrace(found[0].id)
+                  }
+                }}
+                placeholder={t('cnnMap.searchOrder', 'Rechercher une course : #CNB-90EE519F, client…')}
+                className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-3"
+              />
+              {orderSearch && (
+                <button type="button" onClick={() => setOrderSearch('')} aria-label={t('common.clear', 'Effacer')} className="press inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-3 hover:bg-ink/[0.06]">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </label>
+          </div>
+          {orderSearch.trim() ? (
+            <div className="flex min-h-0 flex-1 flex-col pt-3">
+              <TraceFinder
+                query={orderSearch}
+                onPick={(id) => {
+                  setOrderSearch('')
+                  openTrace(id)
+                }}
               />
             </div>
           ) : (
@@ -652,7 +864,6 @@ export function CnnLiveMapPage() {
                 { value: 'coursiers', label: t('cnnMap.tabCouriers', 'Coursiers') },
                 { value: 'courses', label: t('cnnMap.tabOrders', 'Courses') },
                 { value: 'associations', label: t('cnnMap.tabAssociations', 'Associations') },
-                { value: 'itineraires', label: t('cnnMap.tabTraces', 'Itinéraires') },
               ]}
             />
           </div>
@@ -801,6 +1012,8 @@ export function CnnLiveMapPage() {
                 {t('cnnMap.clearFilter', 'Tout afficher')}
               </button>
             </div>
+          )}
+          </>
           )}
           </>
           )}

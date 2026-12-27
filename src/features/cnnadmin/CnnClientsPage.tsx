@@ -350,7 +350,7 @@ function ClientDetail({ client, onClose }: { client: CnnClient | null; onClose: 
                 <li key={o.id} className="flex items-start gap-3 py-2.5">
                   <span className="min-w-0 flex-1">
                     <span className="mb-1 flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[12px] font-semibold text-ink">{o.id.slice(0, 8).toUpperCase()}</span>
+                      <span className="font-mono text-[12px] font-semibold text-ink">#CNB-{o.id.slice(0, 8).toUpperCase()}</span>
                       <OrderStatusBadge status={o.orderStatus} />
                       <span className="text-[11.5px] text-ink-3">{fmtDateTime(o.createdAt, locale)}</span>
                     </span>

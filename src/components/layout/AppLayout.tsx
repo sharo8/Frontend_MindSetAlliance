@@ -22,6 +22,8 @@ import { HeaderMenu, MenuItem, MenuLabel, MenuSeparator } from './HeaderMenu'
 import { LanguagePanel } from './LanguagePanel'
 import { MobileTabBar } from './MobileTabBar'
 import { NAV_ICONS } from './nav-icons'
+import { callCenter } from '../../lib/api/callcenter'
+import { CallCenterProvider } from '../../features/callcenter/CallCenterProvider'
 import { AppearancePanel } from './AppearancePanel'
 import { EXCLUDED_PROJECTS, LanguageFlag, ProjectLogo } from '../ui/brand-marks'
 import { SidebarNav } from './SidebarNav'
@@ -243,14 +245,23 @@ export function AppLayout() {
   const cnnRights = useQuery({
     queryKey: ['cnn-relay-status'],
     queryFn: cnnAdmin.status,
-    enabled: Boolean(accessToken) && currentProject === 'CNN',
-    staleTime: 60_000,
+    // Chargés dès la connexion, quel que soit l'espace : changer d'espace est alors instantané.
+    enabled: Boolean(accessToken),
+    staleTime: 5 * 60_000,
+  })
+  // Tâches du call center confiées à l'agent (branche « Call center agence »).
+  const ccaRights = useQuery({
+    queryKey: ['callcenter-access'],
+    queryFn: callCenter.access,
+    enabled: Boolean(accessToken),
+    staleTime: 5 * 60_000,
   })
   const granted = useMemo(() => {
     const set = new Set<string>()
     for (const [code, actions] of Object.entries(cnnRights.data?.scopes ?? {})) if (actions?.VIEW) set.add(code)
+    for (const task of ccaRights.data?.tasks ?? []) set.add(task)
     return set
-  }, [cnnRights.data])
+  }, [cnnRights.data, ccaRights.data])
   const sections = useMemo(
     () => buildNavSections(roles, currentProject, permissionOverrides, granted),
     [roles, currentProject, permissionOverrides, granted],
@@ -269,8 +280,9 @@ export function AppLayout() {
   const cnnLive = useQuery({
     queryKey: ['cnn-synthese'],
     queryFn: fetchCnnSynthese,
-    enabled: Boolean(accessToken) && currentProject === 'CNN',
-    refetchInterval: 30_000,
+    // Préparé en arrière-plan : le tableau de bord Colis na Nga s'affiche sans attente.
+    enabled: Boolean(accessToken),
+    refetchInterval: currentProject === 'CNN' ? 30_000 : 120_000,
   })
   const coreDown = me.isError && !(me.error instanceof ApiError && me.error.status < 500)
   const statusKnown = currentProject === 'CNN' ? cnnLive.isSuccess || cnnLive.isError : me.isSuccess || me.isError
@@ -719,6 +731,7 @@ export function AppLayout() {
             <PageFade key={`${location.pathname}:${currentProject}`}>
               <Outlet />
             </PageFade>
+            {currentProject === 'CCA' && <CallCenterProvider />}
           </div>
         </main>
 

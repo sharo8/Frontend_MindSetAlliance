@@ -24,6 +24,7 @@ export type AccessTokenClaims = {
 
 export const PROJECT_LABELS: Record<string, string> = {
   CNN: 'Colis na Nga',
+  CCA: 'Call center agence',
   MDR: 'Mindset du Royaume',
   SSS: 'Smart Sys Solution',
 }
@@ -227,7 +228,7 @@ export function hasPermission(
 }
 
 /** Espaces de travail : l'entreprise (Mindset Alliance) ou un projet. */
-export type Workspace = 'ENTREPRISE' | 'CNN' | 'MDR'
+export type Workspace = 'ENTREPRISE' | 'CNN' | 'MDR' | 'CCA'
 
 export type MenuItem = {
   id: string
@@ -291,6 +292,7 @@ export function buildNavSections(
       items: [
         { id: 'accueil', label: 'Accueil', to: '/', workspaces: ['ENTREPRISE', 'MDR'] },
         { id: 'cnn-home', label: 'Tableau de bord', to: '/', workspaces: ['CNN'], permissions: ['VIEW_CNN_DASHBOARD'] },
+        { id: 'cca-home', label: 'Tableau de bord', to: '/', workspaces: ['CCA'], permissions: ['VIEW_CALLCENTER', 'SUPERVISE_CALLS', 'ANSWER_CALLS'] },
         { id: 'cnn-map', label: 'Carte en direct', to: '/colis-na-nga/carte', workspaces: ['CNN'], permissions: ['VIEW_CNN_DASHBOARD'] },
         { id: 'cnn-stats', label: 'Statistiques', to: '/colis-na-nga/statistiques', workspaces: ['CNN'], permissions: ['VIEW_CNN_DASHBOARD'] },
       ],
@@ -321,6 +323,20 @@ export function buildNavSections(
           permissions: ['MANAGE_CNN_MOTARDS', 'MANAGE_CNN_ORDERS', 'MANAGE_CNN_PAYMENTS'],
         },
         { id: 'cnn-pricing', label: 'Tarification', to: '/colis-na-nga/tarification', workspaces: ['CNN'], permission: 'MANAGE_CNN_SETTINGS' },
+      ],
+    },
+    // ── Call center agence : uniquement quand l'espace Call center est choisi ──
+    {
+      id: 'cca',
+      label: 'Call center',
+      workspaces: ['CCA'],
+      items: [
+        { id: 'cca-desk', label: 'Mon poste', to: '/call-center/poste', workspaces: ['CCA'], permission: 'ANSWER_CALLS' },
+        { id: 'cca-callbacks', label: 'À rappeler', to: '/call-center/rappels', workspaces: ['CCA'], permissions: ['ANSWER_CALLS', 'MANAGE_CALL_LOG', 'SUPERVISE_CALLS'] },
+        { id: 'cca-log', label: 'Journal des appels', to: '/call-center/journal', workspaces: ['CCA'], permissions: ['MANAGE_CALL_LOG', 'SUPERVISE_CALLS'] },
+        { id: 'cca-agents', label: 'Agents', to: '/call-center/agents', workspaces: ['CCA'], permission: 'SUPERVISE_CALLS' },
+        { id: 'cca-recordings', label: 'Enregistrements', to: '/call-center/enregistrements', workspaces: ['CCA'], permission: 'SUPERVISE_CALLS' },
+        { id: 'cca-settings', label: 'Réglages', to: '/call-center/reglages', workspaces: ['CCA'], permissions: ['MANAGE_CALLCENTER_SETTINGS', 'SUPERVISE_CALLS'] },
       ],
     },
     // ── Mindset du Royaume ──

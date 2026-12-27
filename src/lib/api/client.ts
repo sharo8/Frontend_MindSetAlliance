@@ -72,14 +72,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const response = await fetch(path, {
     ...rest,
     headers: {
-      ...(body !== undefined && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+      ...(body !== undefined && !(body instanceof FormData) && !(body instanceof Blob) ? { 'Content-Type': 'application/json' } : {}),
+      ...(body instanceof Blob ? { 'Content-Type': body.type || 'application/octet-stream' } : {}),
       ...(session && !skipAuth ? { Authorization: `Bearer ${session.accessToken}` } : {}),
       ...(project && project !== 'ENTREPRISE' ? { 'X-MA-Project': project } : {}),
       'Accept-Language': (i18n.language || 'fr').split('-')[0],
       'X-MA-Lang': (i18n.language || 'fr').split('-')[0],
       ...headers,
     },
-    body: body instanceof FormData || body === undefined ? (body as FormData | undefined) : JSON.stringify(body),
+    body: body instanceof FormData || body instanceof Blob || body === undefined ? (body as BodyInit | undefined) : JSON.stringify(body),
   })
 
   if (response.status === 401 && !skipAuth && !skipRefresh) {

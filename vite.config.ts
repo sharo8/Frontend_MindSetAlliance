@@ -12,6 +12,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Toujours 5173 : la clé Google Maps n’autorise que http://localhost:5173. Si le port est pris, on s’arrête au lieu de passer à 5174.
+    strictPort: true,
     proxy: {
       '/api': {
         target: 'http://localhost:8081',

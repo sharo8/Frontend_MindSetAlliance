@@ -9,6 +9,8 @@ import { Card } from '../../components/ui/card'
 import { Feedback } from '../../components/ui/feedback'
 import { Modal } from '../../components/ui/modal'
 import { PageHeader } from '../../components/ui/page-header'
+import { Segmented } from '../../components/ui/segmented'
+import { BRANCH_ALL, BRANCH_COMPANY, RolesManager } from './RolesManager'
 import { EmptyState } from '../../components/ui/scope-empty'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Mono } from '../../components/ui/table'
@@ -189,7 +191,9 @@ export function PermissionsAdminPage() {
     },
   })
 
-  const roleList = roles.data ?? []
+  // Branche affichée : chaque branche (Mindset Alliance, Colis na Nga, Call center…) a ses rôles et ses tâches.
+  const [branch, setBranch] = useState<string>(BRANCH_ALL)
+  const roleList = (roles.data ?? []).filter((r) => branch === BRANCH_ALL || (branch === BRANCH_COMPANY ? !r.branche : r.branche === branch))
   const loading = roles.isLoading || permissions.isLoading || (roleList.length > 0 && rolePermQueries.some((row) => row.isLoading) && Object.keys(matrix).length === 0)
 
   useEffect(() => {
@@ -208,15 +212,19 @@ export function PermissionsAdminPage() {
   const [query, setQuery] = useState('')
   const searching = query.trim().length > 0
   const visibleGroups = useMemo(() => {
-    if (!searching) return grouped
+    const inBranch = (module: string) =>
+      branch === BRANCH_ALL ||
+      (branch === 'CNN' ? module === 'Colis na Nga' : branch === 'CCA' ? module === 'Call center' : branch === BRANCH_COMPANY ? module !== 'Colis na Nga' && module !== 'Call center' : true)
+    const scoped = grouped.filter(([module]) => inBranch(module))
+    if (!searching) return scoped
     const needle = fold(query.trim())
-    return grouped
+    return scoped
       .map(([module, perms]) => {
         if (fold(module).includes(needle)) return [module, perms] as const
         return [module, perms.filter((perm) => fold(`${humanLabel(perm)} ${perm.code}`).includes(needle))] as const
       })
       .filter(([, perms]) => perms.length > 0)
-  }, [grouped, query, searching])
+  }, [grouped, query, searching, branch])
   const allCollapsed = grouped.length > 0 && grouped.every(([module]) => collapsed[module] === true)
 
   const PERM_W = typeof window !== 'undefined' && window.innerWidth < 640 ? PERM_W_MOB : PERM_W_DESK
@@ -230,6 +238,18 @@ export function PermissionsAdminPage() {
         <PageHeader kicker={t('pages.permissions.kicker')} title={t('pages.permissions.title')} subtitle={t('pages.permissions.subtitle')} />
         {notice && <Feedback tone="success">{notice}</Feedback>}
         {error && <Feedback tone="danger">{error}</Feedback>}
+        <Segmented
+          ariaLabel="Branche"
+          value={branch}
+          onChange={setBranch}
+          options={[
+            { value: BRANCH_ALL, label: 'Toutes les branches' },
+            { value: BRANCH_COMPANY, label: 'Mindset Alliance' },
+            { value: 'CNN', label: 'Colis na Nga' },
+            { value: 'CCA', label: 'Call center agence' },
+          ]}
+        />
+        <RolesManager roles={roles.data ?? []} branch={branch} />
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-hairline px-4 py-3.5 sm:px-5">
             <SearchField

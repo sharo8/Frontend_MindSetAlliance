@@ -911,9 +911,11 @@ html:not(.dark) .auth-scene :is(.glass, .glass-strong) {
 .ma-gpin:hover .ma-pin-dot {
   transform: scale(1.12);
 }
+/* Position ancienne : couleur adoucie et anneau gris, mais opaque (une icône transparente se
+   mélangeait avec celle qui se trouvait dessous). */
 .ma-pin-dot.is-faded {
-  opacity: 0.45;
-  filter: saturate(0.4);
+  filter: saturate(0.35);
+  box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px rgb(148 163 184 / 0.75), 0 6px 14px -4px rgb(17 27 63 / 0.45);
 }
 .ma-pin-dot.is-busy {
   animation: ma-pin-pulse 2s ease-out infinite;
@@ -933,7 +935,10 @@ html.dark .ma-pin-dot { box-shadow: 0 0 0 2.5px #1c1c1e, 0 6px 14px -4px rgb(0 0
   box-shadow: 0 18px 40px -16px rgb(17 27 63 / 0.45);
 }
 .ma-map .gm-style .gm-style-iw-d { overflow: auto !important; }
-.ma-map .gm-style .gm-style-iw-chr { position: absolute; top: 0; right: 0; }
+.ma-map .gm-style .gm-style-iw-chr { position: absolute; top: 2px; right: 2px; z-index: 5; pointer-events: none; }
+/* Le X reste au-dessus du contenu (sinon le texte de la fiche le recouvre et le clic ne passe pas). */
+.ma-map .gm-style .gm-style-iw-chr .gm-ui-hover-effect { pointer-events: auto; cursor: pointer; border-radius: 999px; }
+.ma-map .gm-style .gm-style-iw-chr .gm-ui-hover-effect:hover { background: rgb(17 27 63 / 0.06) !important; }
 .ma-pop { display: flex; flex-direction: column; gap: 2px; min-width: 190px; padding-right: 22px; font: 12.5px/1.45 'Inter Variable', system-ui, sans-serif; color: #1c1c1e; }
 .ma-pop strong { font-size: 13.5px; }
 .ma-pop span { color: #55555c; }
@@ -1055,3 +1060,9 @@ html:not(.dark) .site-spot { background: radial-gradient(420px circle at var(--s
 @media (prefers-reduced-motion: reduce) {
   .site-shimmer, .site-gold-text, .site-ring, .site-marquee, .site-route { animation: none; }
 }
+
+/* Carte Google : pas de cadre bleu au focus (Google ajoute une bordure quand la carte reçoit le
+   focus clavier ou un clic), les commandes de MA Workspace suffisent. */
+.ma-map:focus,
+.ma-map :focus { outline: none !important; }
+.ma-map .gm-style iframe + div { border: none !important; }

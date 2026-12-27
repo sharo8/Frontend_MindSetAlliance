@@ -29,6 +29,8 @@ export type CnnRelayStatus = {
   relayReady?: boolean
   /** Raison technique quand le relais ne répond pas (pour le diagnostic). */
   relayReason?: string | null
+  /** Adresse publique du serveur Colis na Nga (images des repères de carte). */
+  apiBaseUrl?: string | null
   scopes: Partial<Record<CnnScope, Record<CnnAction, boolean>>>
 }
 
@@ -276,6 +278,9 @@ export type CnnMapOrder = {
   courierType: 'COMPANY_AGENT' | 'PARTNER_MOTARD' | null
   agentId: string | null
   motardId: string | null
+  /** Nom affiché comme dans l'application (prénom nom, sinon raison sociale) et photo du client. */
+  clientName?: string | null
+  clientPhoto?: string | null
   clientFirstName: string | null
   clientPhone: string | null
   pickupAddress: string | null

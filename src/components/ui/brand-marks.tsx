@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { Headphones } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 /** Drapeau de la France, rond. */
@@ -56,6 +57,14 @@ export const EXCLUDED_PROJECTS = ['SSS']
 export function ProjectLogo({ code, size = 'sm' }: { code: string; size?: 'sm' | 'md' }) {
   const box = size === 'sm' ? 'h-6 w-6' : 'h-9 w-9'
   const logo = PROJECT_LOGOS[code]
+  // Call center agence : pastille casque, sans logo fourni.
+  if (code === 'CCA') {
+    return (
+      <span aria-hidden className={cn(box, 'inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#1f3a8a] to-[#0b1a4a] text-white')}>
+        <Headphones size={size === 'sm' ? 13 : 18} strokeWidth={2.2} />
+      </span>
+    )
+  }
   if (logo) {
     return (
       <img
